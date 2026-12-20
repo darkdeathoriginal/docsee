@@ -1,0 +1,120 @@
+/*
+ * DocSee design tokens.
+ * Components use the semantic names below, never raw colours or sizes.
+ * Every colour carries its light and dark value together.
+ */
+:root {
+  color-scheme: light dark;
+
+  /* Ground and surfaces */
+  --ground: light-dark(#e9ebe8, #0f1617);
+  --surface: light-dark(#ffffff, #182122);
+  --surface-sunken: light-dark(#f3f4f2, #121a1b);
+  --surface-hover: light-dark(#eef2f1, #202b2c);
+
+  /* Text */
+  --ink: light-dark(#13201f, #e8eeec);
+  --ink-2: light-dark(#4a5957, #a9b7b5);
+  --ink-3: light-dark(#586664, #8f9e9c);
+
+  /* Lines: --line divides, --line-strong outlines a control */
+  --line: light-dark(#d5dad7, #2b3839);
+  --line-strong: light-dark(#84908e, #687776);
+
+  /* Hull: the brand field (navigation, sign-in) */
+  --hull: light-dark(#0d4452, #0a3440);
+  --hull-line: rgb(255 255 255 / 0.14);
+  --hull-active: rgb(255 255 255 / 0.13);
+  --hull-ink: #ffffff;
+  --hull-ink-2: #b9d3d9;
+
+  /* Action */
+  --primary: light-dark(#0d5a6c, #5cc0d4);
+  --primary-hover: light-dark(#0a4756, #7dd0e0);
+  --on-primary: light-dark(#ffffff, #06252c);
+
+  /* Crane yellow: "you are here" only. Brand mark, current page. */
+  --accent: #ffbf1f;
+  --focus: light-dark(#0d5a6c, #ffbf1f);
+
+  /* Status: text and its soft fill */
+  --running: light-dark(#1a6e4d, #5cc99a);
+  --running-soft: light-dark(#dcefe5, #17372b);
+  --stopped: light-dark(#4f5c5a, #a9b7b5);
+  --stopped-soft: light-dark(#e6e9e7, #2a3637);
+  --warning: light-dark(#815300, #f2bd4b);
+  --warning-soft: light-dark(#fdedc8, #3b2f12);
+  --danger: light-dark(#b3261e, #ff8f85);
+  --danger-soft: light-dark(#fbe3e0, #43201d);
+  --info: light-dark(#1f5fa8, #86b9f3);
+  --info-soft: light-dark(#deeaf8, #1b314b);
+
+  /* Paint: solid status fills, the same in both themes */
+  --paint-running: #1f7553;
+  --paint-warning: #f2b21b;
+  --paint-danger: #b3261e;
+  --paint-info: #1f5fa8;
+  --on-paint: #ffffff;
+  --on-paint-warning: #13201f;
+
+  /* Console: log output stays dark in both themes */
+  --console: #0d1516;
+  --console-ink: #c9d5d3;
+  --console-ink-2: #8f9e9c;
+  --console-error: #ff9d94;
+
+  /* Type */
+  --font-display: "Barlow Semi Condensed", "Arial Narrow", sans-serif;
+  --font-body: "Barlow", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Code", monospace;
+  --text-xs: 0.8125rem;
+  --text-sm: 0.875rem;
+  --text-md: 0.9375rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.625rem;
+  --text-2xl: 2.125rem;
+
+  /* Space, on a 4px step */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+
+  /* Shape: steel boxes, so corners are barely eased */
+  --radius-sm: 3px;
+  --radius-md: 5px;
+  --control: 40px;
+  --control-sm: 34px;
+
+  /* Only things that float above the page cast a shadow */
+  --shadow-float: 0 16px 40px rgb(5 20 22 / 0.28);
+
+  --ease: 140ms ease-out;
+
+  /* Corrugated steel, laid over a painted fill */
+  --corrugation: repeating-linear-gradient(
+    90deg,
+    rgb(0 0 0 / 0.16) 0 3px,
+    transparent 3px 7px,
+    rgb(255 255 255 / 0.07) 7px 9px,
+    transparent 9px 12px
+  );
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --control: 44px;
+    --control-sm: 44px;
+  }
+}

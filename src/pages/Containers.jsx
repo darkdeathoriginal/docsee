@@ -1,10 +1,24 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
-import Modal from "../components/Modal";
+import {
+  BreakPath,
+  ConfirmDialog,
+  DataTable,
+  EmptyState,
+  IconButton,
+  PageHeader,
+  Panel,
+  SegmentedControl,
+  Spinner,
+  StatusBadge,
+} from "../components/ui";
+import { containerName, formatPorts, timeAgo } from "../lib/format";
+import { useToast } from "../lib/toast";
 
 export default function Containers() {
   const navigate = useNavigate();
+  const { showError } = useToast();
   const [containers, setContainers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState({});
@@ -30,7 +44,8 @@ export default function Containers() {
     setLoading(false);
   }
 
-  async function doAction(id, action) {
+  async function doAction(container, action) {
+    const id = container.Id;
     setActionLoading((prev) => ({ ...prev, [id]: action }));
     try {
       if (action === "start") await api.startContainer(id);
@@ -38,20 +53,21 @@ export default function Containers() {
       if (action === "restart") await api.restartContainer(id);
       await loadContainers();
     } catch (err) {
-      console.error(`Failed to ${action} container:`, err);
+      showError(`Couldn't ${action} ${containerName(container)}`, err);
     }
     setActionLoading((prev) => ({ ...prev, [id]: null }));
   }
 
-  async function removeContainer(id) {
+  async function removeContainer(container) {
+    const id = container.Id;
     setActionLoading((prev) => ({ ...prev, [id]: "remove" }));
     try {
       await api.removeContainer(id, true);
-      setConfirmRemove(null);
       await loadContainers();
     } catch (err) {
-      console.error("Failed to remove container:", err);
+      showError(`Couldn't remove ${containerName(container)}`, err);
     }
+    setConfirmRemove(null);
     setActionLoading((prev) => ({ ...prev, [id]: null }));
   }
 
@@ -77,208 +93,136 @@ export default function Containers() {
     return true;
   });
 
-  if (loading) {
-    return (
-      <div className="loading-spinner">
-        <div className="spinner" />
-      </div>
-    );
-  }
+  if (loading) return <Spinner />;
+
+  const countOf = (state) => containers.filter((c) => c.State === state).length;
+
+  const columns = [
+    {
+      key: "name",
+      header: "Name",
+      kind: "primary",
+      render: (c) => (
+        <>
+          <Link to={`/containers/${c.Id}`} onClick={(e) => e.stopPropagation()}>
+            {containerName(c)}
+          </Link>
+          <span className="cell-sub mono">{c.Id.substring(0, 12)}</span>
+        </>
+      ),
+    },
+    { key: "image", header: "Image", render: (c) => <BreakPath>{c.Image}</BreakPath> },
+    {
+      key: "status",
+      header: "Status",
+      render: (c) => <StatusBadge status={c.State} />,
+    },
+    {
+      key: "ports",
+      header: "Ports",
+      mono: true,
+      render: (c) => formatPorts(c.Ports),
+    },
+    {
+      key: "created",
+      header: "Created",
+      kind: "nowrap",
+      render: (c) => timeAgo(c.Created),
+    },
+    {
+      key: "actions",
+      header: "Actions",
+      kind: "actions",
+      render: (c) => {
+        const busy = actionLoading[c.Id];
+        return (
+          <div className="btn-row">
+            {c.State === "running" ? (
+              <>
+                <IconButton
+                  icon="stop"
+                  label="Stop"
+                  disabled={!!busy}
+                  loading={busy === "stop"}
+                  onClick={() => doAction(c, "stop")}
+                />
+                <IconButton
+                  icon="restart"
+                  label="Restart"
+                  disabled={!!busy}
+                  loading={busy === "restart"}
+                  onClick={() => doAction(c, "restart")}
+                />
+              </>
+            ) : (
+              <IconButton
+                icon="play"
+                label="Start"
+                disabled={!!busy}
+                loading={busy === "start"}
+                onClick={() => doAction(c, "start")}
+              />
+            )}
+            <IconButton
+              icon="trash"
+              label="Remove"
+              variant="danger-quiet"
+              disabled={!!busy}
+              onClick={() => setConfirmRemove(c)}
+            />
+          </div>
+        );
+      },
+    },
+  ];
 
   return (
-    <div>
-      <div className="page-header">
-        <div className="flex items-center justify-between">
-          <div>
-            <h2>Containers</h2>
-            <p>Manage your Docker containers</p>
-          </div>
-          <div className="flex gap-2">
-            {["all", "running", "stopped"].map((f) => (
-              <button
-                key={f}
-                className={`btn btn-sm ${filter === f ? "btn-primary" : "btn-ghost"}`}
-                onClick={() => setFilter(f)}
-              >
-                {f.charAt(0).toUpperCase() + f.slice(1)}
-                {f === "all"
-                  ? ` (${containers.length})`
-                  : f === "running"
-                    ? ` (${containers.filter((c) => c.State === "running").length})`
-                    : ` (${containers.filter((c) => c.State === "exited").length})`}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
+    <>
+      <PageHeader title="Containers" description="Every container on this host">
+        <SegmentedControl
+          label="Filter containers"
+          value={filter}
+          onChange={setFilter}
+          options={[
+            { value: "all", label: "All", count: containers.length },
+            { value: "running", label: "Running", count: countOf("running") },
+            { value: "stopped", label: "Stopped", count: countOf("exited") },
+          ]}
+        />
+      </PageHeader>
 
-      {filtered.length === 0 ? (
-        <div className="card">
-          <div className="empty-state">
-            <div className="empty-state-icon">📦</div>
-            <h3>No containers found</h3>
-            <p>No {filter !== "all" ? filter : ""} containers on this host</p>
-          </div>
-        </div>
-      ) : (
-        <div className="card">
-          <div className="card-body">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th>Image</th>
-                  <th>Status</th>
-                  <th>Ports</th>
-                  <th>Created</th>
-                  <th style={{ textAlign: "right" }}>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((c) => {
-                  const name = (c.Names?.[0] || "").replace(/^\//, "");
-                  const isRunning = c.State === "running";
-                  const shortId = c.Id.substring(0, 12);
-
-                  return (
-                    <tr
-                      key={c.Id}
-                      style={{ cursor: "pointer" }}
-                      onClick={() => navigate(`/containers/${c.Id}`)}
-                    >
-                      <td>
-                        <div className="container-name">{name || shortId}</div>
-                        <div className="container-id">{shortId}</div>
-                      </td>
-                      <td>
-                        <span className="truncate" title={c.Image}>
-                          {c.Image}
-                        </span>
-                      </td>
-                      <td>
-                        <span className={`status-badge ${c.State}`}>
-                          <span className="status-dot" />
-                          {c.State}
-                        </span>
-                      </td>
-                      <td>
-                        <span className="text-xs text-muted">
-                          {formatPorts(c.Ports)}
-                        </span>
-                      </td>
-                      <td>
-                        <span className="text-xs text-muted">
-                          {timeAgo(c.Created)}
-                        </span>
-                      </td>
-                      <td>
-                        <div
-                          className="action-btns"
-                          style={{ justifyContent: "flex-end" }}
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          {isRunning ? (
-                            <>
-                              <button
-                                className="btn btn-ghost btn-icon btn-sm"
-                                title="Stop"
-                                disabled={!!actionLoading[c.Id]}
-                                onClick={() => doAction(c.Id, "stop")}
-                              >
-                                ⏹
-                              </button>
-                              <button
-                                className="btn btn-ghost btn-icon btn-sm"
-                                title="Restart"
-                                disabled={!!actionLoading[c.Id]}
-                                onClick={() => doAction(c.Id, "restart")}
-                              >
-                                🔄
-                              </button>
-                            </>
-                          ) : (
-                            <button
-                              className="btn btn-success btn-icon btn-sm"
-                              title="Start"
-                              disabled={!!actionLoading[c.Id]}
-                              onClick={() => doAction(c.Id, "start")}
-                            >
-                              ▶
-                            </button>
-                          )}
-                          <button
-                            className="btn btn-danger btn-icon btn-sm"
-                            title="Remove"
-                            disabled={!!actionLoading[c.Id]}
-                            onClick={() => setConfirmRemove(c)}
-                          >
-                            🗑
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
+      <Panel flush>
+        {filtered.length === 0 ? (
+          <EmptyState icon="container" title="No containers found">
+            There are no {filter !== "all" ? `${filter} ` : ""}containers on
+            this host.
+          </EmptyState>
+        ) : (
+          <DataTable
+            caption="Containers"
+            columns={columns}
+            rows={filtered}
+            rowKey={(c) => c.Id}
+            onRowClick={(c) => navigate(`/containers/${c.Id}`)}
+          />
+        )}
+      </Panel>
 
       {confirmRemove && (
-        <Modal
-          title="Remove Container"
+        <ConfirmDialog
+          title="Remove container?"
+          confirmLabel="Remove container"
+          loading={actionLoading[confirmRemove.Id] === "remove"}
+          onConfirm={() => removeContainer(confirmRemove)}
           onClose={() => setConfirmRemove(null)}
-          footer={
-            <>
-              <button
-                className="btn btn-ghost"
-                onClick={() => setConfirmRemove(null)}
-              >
-                Cancel
-              </button>
-              <button
-                className="btn btn-danger"
-                onClick={() => removeContainer(confirmRemove.Id)}
-                disabled={!!actionLoading[confirmRemove.Id]}
-              >
-                {actionLoading[confirmRemove.Id] === "remove"
-                  ? "Removing..."
-                  : "Remove"}
-              </button>
-            </>
-          }
         >
           <p>
-            Are you sure you want to remove container{" "}
-            <strong>
-              {(confirmRemove.Names?.[0] || "").replace(/^\//, "")}
-            </strong>
-            ?
+            <strong>{containerName(confirmRemove)}</strong> will be
+            force-removed, even if it is running.
           </p>
-          <p className="text-sm text-muted mt-4">
-            This action cannot be undone. The container will be force-removed.
-          </p>
-        </Modal>
+          <p className="muted">This can't be undone.</p>
+        </ConfirmDialog>
       )}
-    </div>
+    </>
   );
-}
-
-function formatPorts(ports) {
-  if (!ports || ports.length === 0) return "—";
-  return (
-    ports
-      .filter((p) => p.PublicPort)
-      .map((p) => `${p.PublicPort}:${p.PrivatePort}/${p.Type}`)
-      .join(", ") || "—"
-  );
-}
-
-function timeAgo(timestamp) {
-  const seconds = Math.floor(Date.now() / 1000 - timestamp);
-  if (seconds < 60) return `${seconds}s ago`;
-  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ago`;
-  if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
-  return `${Math.floor(seconds / 86400)}d ago`;
 }

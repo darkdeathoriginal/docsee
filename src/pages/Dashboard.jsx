@@ -1,6 +1,16 @@
 import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { api } from "../api";
-import StatCard from "../components/StatCard";
+import {
+  DetailList,
+  EmptyState,
+  PageHeader,
+  Panel,
+  Spinner,
+  StatStrip,
+} from "../components/ui";
+import Yard from "../components/Yard";
+import { formatBytes } from "../lib/format";
 
 export default function Dashboard() {
   const [stats, setStats] = useState(null);
@@ -45,7 +55,7 @@ export default function Dashboard() {
       const stopped = containers.filter((c) => c.State === "exited").length;
 
       setStats({
-        totalContainers: containers.length,
+        containers,
         running,
         stopped,
         images: images.length,
@@ -60,193 +70,91 @@ export default function Dashboard() {
     setLoading(false);
   }
 
-  if (loading) {
-    return (
-      <div className="loading-spinner">
-        <div className="spinner" />
-      </div>
-    );
-  }
+  if (loading) return <Spinner />;
+
+  const containers = stats?.containers || [];
 
   return (
-    <div>
-      <div className="page-header">
-        <h2>Dashboard</h2>
-        <p>Overview of your Docker environment</p>
+    <>
+      <PageHeader
+        title="Dashboard"
+        description={
+          systemInfo
+            ? `${systemInfo.Name}, Docker ${systemInfo.ServerVersion}`
+            : "Overview of your Docker environment"
+        }
+      />
+
+      <Panel
+        title={`${stats?.running || 0} running, ${stats?.stopped || 0} stopped`}
+        aside={<Link to="/containers">Manage containers</Link>}
+      >
+        {containers.length > 0 ? (
+          <Yard containers={containers} />
+        ) : (
+          <EmptyState icon="container" title="No containers yet">
+            Containers appear here as soon as Docker creates them.
+          </EmptyState>
+        )}
+      </Panel>
+
+      <StatStrip
+        minWidth="240px"
+        items={[
+          {
+            label: "CPU",
+            value: resourceStats ? `${resourceStats.cpu}%` : "—",
+            detail: resourceStats
+              ? `Across ${resourceStats.containerCount || 0} running container${
+                  resourceStats.containerCount !== 1 ? "s" : ""
+                }`
+              : "Waiting for stats",
+            meter: resourceStats?.cpu ?? 0,
+          },
+          {
+            label: "Memory",
+            value: resourceStats ? formatBytes(resourceStats.memory) : "—",
+            detail: resourceStats
+              ? `${resourceStats.memoryPercent}% of ${formatBytes(resourceStats.memoryLimit)}`
+              : "Waiting for stats",
+            meter: resourceStats?.memoryPercent ?? 0,
+          },
+          {
+            label: "Network received",
+            value: resourceStats ? formatBytes(resourceStats.netIn) : "—",
+            detail: resourceStats
+              ? `${formatBytes(resourceStats.netOut)} sent`
+              : "Waiting for stats",
+          },
+        ]}
+      />
+
+      <div className="columns section">
+        <StatStrip
+          minWidth="100%"
+          items={[
+            { label: "Images", value: stats?.images || 0, to: "/images" },
+            { label: "Volumes", value: stats?.volumes || 0, to: "/volumes" },
+            { label: "Networks", value: stats?.networks || 0, to: "/networks" },
+          ]}
+        />
+        {systemInfo && (
+          <Panel title="Host">
+            <DetailList
+              items={[
+                ["Name", systemInfo.Name],
+                ["Docker version", systemInfo.ServerVersion],
+                ["Operating system", systemInfo.OperatingSystem],
+                ["Architecture", systemInfo.Architecture],
+                ["Kernel", systemInfo.KernelVersion],
+                ["CPUs", systemInfo.NCPU],
+                ["Memory", formatBytes(systemInfo.MemTotal)],
+                ["Storage driver", systemInfo.Driver],
+              ]}
+            />
+          </Panel>
+        )}
       </div>
-
-      <div className="stats-grid">
-        <StatCard
-          icon="📦"
-          value={stats?.totalContainers || 0}
-          label="Total Containers"
-          color="blue"
-        />
-        <StatCard
-          icon="▶️"
-          value={stats?.running || 0}
-          label="Running"
-          color="green"
-        />
-        <StatCard
-          icon="⏹️"
-          value={stats?.stopped || 0}
-          label="Stopped"
-          color="red"
-        />
-        <StatCard
-          icon="💿"
-          value={stats?.images || 0}
-          label="Images"
-          color="purple"
-        />
-        <StatCard
-          icon="💾"
-          value={stats?.volumes || 0}
-          label="Volumes"
-          color="cyan"
-        />
-        <StatCard
-          icon="🌐"
-          value={stats?.networks || 0}
-          label="Networks"
-          color="orange"
-        />
-      </div>
-
-      {/* Resource Usage Section */}
-      <div className="card" style={{ marginBottom: "28px" }}>
-        <div className="card-header">
-          <h3>📊 Resource Usage</h3>
-          {resourceStats && (
-            <span style={{ fontSize: "13px", color: "var(--text-secondary)" }}>
-              {resourceStats.containerCount || 0} running container
-              {resourceStats.containerCount !== 1 ? "s" : ""}
-            </span>
-          )}
-        </div>
-        <div className="card-body" style={{ padding: "var(--radius-lg)" }}>
-          {resourceStats ? (
-            <div className="resource-grid">
-              <div className="resource-card">
-                <div className="resource-header">
-                  <span className="resource-icon cpu">⚡</span>
-                  <span className="resource-title">CPU Usage</span>
-                </div>
-                <div className="resource-value">{resourceStats.cpu}%</div>
-                <div className="resource-bar-track">
-                  <div
-                    className="resource-bar-fill cpu"
-                    style={{
-                      width: `${Math.min(parseFloat(resourceStats.cpu), 100)}%`,
-                    }}
-                  />
-                </div>
-              </div>
-
-              <div className="resource-card">
-                <div className="resource-header">
-                  <span className="resource-icon memory">🧠</span>
-                  <span className="resource-title">Memory Usage</span>
-                </div>
-                <div className="resource-value">
-                  {formatBytes(resourceStats.memory)}
-                  <span className="resource-subvalue">
-                    {" "}
-                    / {formatBytes(resourceStats.memoryLimit)}
-                  </span>
-                </div>
-                <div className="resource-bar-track">
-                  <div
-                    className="resource-bar-fill memory"
-                    style={{
-                      width: `${Math.min(parseFloat(resourceStats.memoryPercent), 100)}%`,
-                    }}
-                  />
-                </div>
-                <div className="resource-percent">
-                  {resourceStats.memoryPercent}%
-                </div>
-              </div>
-
-              <div className="resource-card">
-                <div className="resource-header">
-                  <span className="resource-icon network">🌐</span>
-                  <span className="resource-title">Network I/O</span>
-                </div>
-                <div className="resource-net">
-                  <div className="resource-net-item">
-                    <span className="resource-net-label">▼ IN</span>
-                    <span className="resource-net-value">
-                      {formatBytes(resourceStats.netIn)}
-                    </span>
-                  </div>
-                  <div className="resource-net-item">
-                    <span className="resource-net-label">▲ OUT</span>
-                    <span className="resource-net-value">
-                      {formatBytes(resourceStats.netOut)}
-                    </span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div
-              style={{
-                textAlign: "center",
-                color: "var(--text-muted)",
-                padding: "20px",
-              }}
-            >
-              Loading resource stats...
-            </div>
-          )}
-        </div>
-      </div>
-
-      {systemInfo && (
-        <div className="card">
-          <div className="card-header">
-            <h3>🖥️ System Information</h3>
-          </div>
-          <div className="card-body" style={{ padding: "var(--radius-lg)" }}>
-            <div className="detail-grid">
-              <span className="detail-key">Docker Version</span>
-              <span className="detail-value">{systemInfo.ServerVersion}</span>
-
-              <span className="detail-key">OS</span>
-              <span className="detail-value">{systemInfo.OperatingSystem}</span>
-
-              <span className="detail-key">Architecture</span>
-              <span className="detail-value">{systemInfo.Architecture}</span>
-
-              <span className="detail-key">Kernel</span>
-              <span className="detail-value">{systemInfo.KernelVersion}</span>
-
-              <span className="detail-key">CPUs</span>
-              <span className="detail-value">{systemInfo.NCPU}</span>
-
-              <span className="detail-key">Memory</span>
-              <span className="detail-value">
-                {formatBytes(systemInfo.MemTotal)}
-              </span>
-
-              <span className="detail-key">Storage Driver</span>
-              <span className="detail-value">{systemInfo.Driver}</span>
-
-              <span className="detail-key">Name</span>
-              <span className="detail-value">{systemInfo.Name}</span>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
+    </>
   );
-}
-
-function formatBytes(bytes) {
-  if (!bytes) return "0 B";
-  const sizes = ["B", "KB", "MB", "GB", "TB"];
-  const i = Math.floor(Math.log(bytes) / Math.log(1024));
-  return (bytes / Math.pow(1024, i)).toFixed(1) + " " + sizes[i];
 }

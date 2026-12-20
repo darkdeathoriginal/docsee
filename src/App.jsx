@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { api } from "./api";
+import Brand from "./components/Brand";
 import Sidebar from "./components/Sidebar";
+import { IconButton, Spinner } from "./components/ui";
 import ContainerDetail from "./pages/ContainerDetail";
 import Containers from "./pages/Containers";
 import Dashboard from "./pages/Dashboard";
@@ -10,6 +12,11 @@ import Login from "./pages/Login";
 import Networks from "./pages/Networks";
 import PM2 from "./pages/PM2";
 import Volumes from "./pages/Volumes";
+
+// The component reference is for development only; it is not in the build.
+const DesignSystem = import.meta.env.DEV
+  ? lazy(() => import("./pages/DesignSystem"))
+  : null;
 
 function App() {
   const [authenticated, setAuthenticated] = useState(false);
@@ -34,18 +41,20 @@ function App() {
     setChecking(false);
   }
 
+  if (DesignSystem && window.location.pathname === "/design-system") {
+    return (
+      <BrowserRouter>
+        <Suspense fallback={<Spinner />}>
+          <DesignSystem />
+        </Suspense>
+      </BrowserRouter>
+    );
+  }
+
   if (checking) {
     return (
-      <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          height: "100vh",
-          background: "var(--bg-primary)",
-        }}
-      >
-        <div className="spinner" />
+      <div className="app__loading">
+        <Spinner />
       </div>
     );
   }
@@ -60,26 +69,31 @@ function App() {
 
   return (
     <BrowserRouter>
-      <div className="app-layout">
-        <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
-        <main className="main-content">
-          <button
-            className="mobile-menu-btn"
+      <div className="app">
+        <header className="topbar">
+          <IconButton
+            icon="menu"
+            label="Open menu"
+            variant="on-hull"
             onClick={() => setSidebarOpen(true)}
-          >
-            ☰
-          </button>
-          <Routes>
-            <Route path="/" element={<Dashboard />} />
-            <Route path="/containers" element={<Containers />} />
-            <Route path="/containers/:id" element={<ContainerDetail />} />
-            <Route path="/images" element={<Images />} />
-            <Route path="/volumes" element={<Volumes />} />
-            <Route path="/networks" element={<Networks />} />
-            <Route path="/pm2" element={<PM2 />} />
-            <Route path="/login" element={<Navigate to="/" replace />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
+          />
+          <Brand />
+        </header>
+        <Sidebar isOpen={sidebarOpen} onClose={() => setSidebarOpen(false)} />
+        <main className="app__main">
+          <div className="app__page">
+            <Routes>
+              <Route path="/" element={<Dashboard />} />
+              <Route path="/containers" element={<Containers />} />
+              <Route path="/containers/:id" element={<ContainerDetail />} />
+              <Route path="/images" element={<Images />} />
+              <Route path="/volumes" element={<Volumes />} />
+              <Route path="/networks" element={<Networks />} />
+              <Route path="/pm2" element={<PM2 />} />
+              <Route path="/login" element={<Navigate to="/" replace />} />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </div>
         </main>
       </div>
     </BrowserRouter>

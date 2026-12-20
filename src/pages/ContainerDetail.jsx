@@ -2,11 +2,27 @@ import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
 import LogViewer from "../components/LogViewer";
-import Modal from "../components/Modal";
+import {
+  Button,
+  ConfirmDialog,
+  DataTable,
+  DetailList,
+  EmptyState,
+  PageHeader,
+  Panel,
+  Spinner,
+  StatStrip,
+  StatusBadge,
+  Tabs,
+  Tag,
+} from "../components/ui";
+import { formatBytes } from "../lib/format";
+import { useToast } from "../lib/toast";
 
 export default function ContainerDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { showError } = useToast();
   const [container, setContainer] = useState(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState("overview");
@@ -71,6 +87,8 @@ export default function ContainerDetail() {
     setLoading(false);
   }
 
+  const name = container?.Name?.replace(/^\//, "") || id.substring(0, 12);
+
   async function doAction(action) {
     setActionLoading(action);
     try {
@@ -79,7 +97,7 @@ export default function ContainerDetail() {
       if (action === "restart") await api.restartContainer(id);
       await loadContainer();
     } catch (err) {
-      console.error(`Failed to ${action}:`, err);
+      showError(`Couldn't ${action} ${name}`, err);
     }
     setActionLoading(null);
   }
@@ -90,35 +108,34 @@ export default function ContainerDetail() {
       await api.removeContainer(id, true);
       navigate("/containers");
     } catch (err) {
-      console.error("Failed to remove:", err);
+      showError(`Couldn't remove ${name}`, err);
+      setConfirmRemove(false);
       setActionLoading(null);
     }
   }
 
-  if (loading) {
-    return (
-      <div className="loading-spinner">
-        <div className="spinner" />
-      </div>
-    );
-  }
+  if (loading) return <Spinner />;
 
   if (!container) {
     return (
-      <div className="empty-state">
-        <div className="empty-state-icon">❌</div>
-        <h3>Container not found</h3>
-        <button
-          className="btn btn-primary mt-4"
-          onClick={() => navigate("/containers")}
-        >
-          ← Back to Containers
-        </button>
-      </div>
+      <EmptyState
+        icon="alert"
+        title="Container not found"
+        action={
+          <Button
+            variant="primary"
+            icon="back"
+            onClick={() => navigate("/containers")}
+          >
+            Back to containers
+          </Button>
+        }
+      >
+        It may have been removed or recreated with a new ID.
+      </EmptyState>
     );
   }
 
-  const name = container.Name?.replace(/^\//, "") || id.substring(0, 12);
   const isRunning = container.State?.Status === "running";
   const config = container.Config || {};
   const hostConfig = container.HostConfig || {};
@@ -150,438 +167,307 @@ export default function ContainerDetail() {
       }))
     : [];
 
+  const env = (config.Env || []).map((entry) => {
+    const eqIdx = entry.indexOf("=");
+    return eqIdx >= 0
+      ? { key: entry.substring(0, eqIdx), value: entry.substring(eqIdx + 1) }
+      : { key: entry, value: "" };
+  });
+
+  const labels = Object.entries(config.Labels || {});
+  const restartPolicy = hostConfig.RestartPolicy;
+  const formatDate = (value) =>
+    value ? new Date(value).toLocaleString() : "—";
+
   const tabs = [
-    { key: "overview", label: "📋 Overview", icon: "📋" },
-    { key: "logs", label: "📄 Logs", icon: "📄" },
-    { key: "env", label: "🔑 Environment", icon: "🔑" },
-    { key: "mounts", label: "💾 Mounts", icon: "💾" },
-    { key: "network", label: "🌐 Network", icon: "🌐" },
+    { key: "overview", label: "Overview" },
+    { key: "logs", label: "Logs" },
+    { key: "env", label: "Environment" },
+    { key: "mounts", label: "Mounts" },
+    { key: "network", label: "Network" },
   ];
 
   return (
-    <div>
-      {/* Header */}
-      <div className="page-header">
-        <div className="flex items-center gap-3" style={{ marginBottom: 8 }}>
-          <button
-            className="btn btn-ghost btn-sm"
+    <>
+      <PageHeader
+        title={name}
+        badge={<StatusBadge status={container.State?.Status} />}
+        description={
+          <>
+            {config.Image} <span className="mono">{id.substring(0, 12)}</span>
+          </>
+        }
+        back={
+          <Button
+            variant="quiet"
+            size="sm"
+            icon="back"
             onClick={() => navigate("/containers")}
           >
-            ← Back
-          </button>
-        </div>
-        <div className="flex items-center justify-between">
-          <div>
-            <div className="flex items-center gap-3">
-              <h2 style={{ margin: 0 }}>{name}</h2>
-              <span className={`status-badge ${container.State?.Status}`}>
-                <span className="status-dot" />
-                {container.State?.Status}
-              </span>
-            </div>
-            <p className="text-sm text-muted" style={{ marginTop: 4 }}>
-              {config.Image} · {id.substring(0, 12)}
-            </p>
-          </div>
-          <div className="flex gap-2">
-            {isRunning ? (
-              <>
-                <button
-                  className="btn btn-ghost btn-icon-mobile"
-                  disabled={!!actionLoading}
-                  onClick={() => doAction("stop")}
-                  title="Stop"
-                >
-                  {actionLoading === "stop" ? "⏳" : "⏹"}{" "}
-                  <span className="hide-on-mobile">Stop</span>
-                </button>
-                <button
-                  className="btn btn-ghost btn-icon-mobile"
-                  disabled={!!actionLoading}
-                  onClick={() => doAction("restart")}
-                  title="Restart"
-                >
-                  {actionLoading === "restart" ? "⏳" : "🔄"}{" "}
-                  <span className="hide-on-mobile">Restart</span>
-                </button>
-              </>
-            ) : (
-              <button
-                className="btn btn-success btn-icon-mobile"
-                disabled={!!actionLoading}
-                onClick={() => doAction("start")}
-                title="Start"
-              >
-                {actionLoading === "start" ? "⏳" : "▶"}{" "}
-                <span className="hide-on-mobile">Start</span>
-              </button>
-            )}
-            <button
-              className="btn btn-danger btn-icon-mobile"
+            Containers
+          </Button>
+        }
+      >
+        {isRunning ? (
+          <>
+            <Button
+              icon="stop"
               disabled={!!actionLoading}
-              onClick={() => setConfirmRemove(true)}
-              title="Remove"
+              loading={actionLoading === "stop"}
+              onClick={() => doAction("stop")}
             >
-              🗑 <span className="hide-on-mobile">Remove</span>
-            </button>
-          </div>
-        </div>
-      </div>
+              Stop
+            </Button>
+            <Button
+              icon="restart"
+              disabled={!!actionLoading}
+              loading={actionLoading === "restart"}
+              onClick={() => doAction("restart")}
+            >
+              Restart
+            </Button>
+          </>
+        ) : (
+          <Button
+            variant="primary"
+            icon="play"
+            disabled={!!actionLoading}
+            loading={actionLoading === "start"}
+            onClick={() => doAction("start")}
+          >
+            Start
+          </Button>
+        )}
+        <Button
+          variant="danger-quiet"
+          icon="trash"
+          disabled={!!actionLoading}
+          onClick={() => setConfirmRemove(true)}
+        >
+          Remove
+        </Button>
+      </PageHeader>
 
-      {/* Stats bar for running containers */}
       {isRunning && stats && (
-        <div className="stats-grid" style={{ marginBottom: 20 }}>
-          <div className="stat-card blue">
-            <div className="stat-card-header">
-              <div className="stat-icon blue">⚡</div>
-            </div>
-            <div className="stat-value">{stats.cpu}%</div>
-            <div className="stat-label">CPU Usage</div>
-            <div className="stat-bar-container">
-              <div
-                className="stat-bar blue"
-                style={{ width: `${Math.min(parseFloat(stats.cpu), 100)}%` }}
-              />
-            </div>
-          </div>
-          <div className="stat-card purple">
-            <div className="stat-card-header">
-              <div className="stat-icon purple">🧠</div>
-            </div>
-            <div className="stat-value">{stats.memoryPercent}%</div>
-            <div className="stat-label">
-              Memory · {formatBytes(stats.memory)} /{" "}
-              {formatBytes(stats.memoryLimit)}
-            </div>
-            <div className="stat-bar-container">
-              <div
-                className="stat-bar blue"
-                style={{
-                  width: `${Math.min(parseFloat(stats.memoryPercent), 100)}%`,
-                }}
-              />
-            </div>
-          </div>
-          <div className="stat-card green">
-            <div className="stat-card-header">
-              <div className="stat-icon green">📡</div>
-            </div>
-            <div className="stat-value">{formatBytes(stats.netIn)}</div>
-            <div className="stat-label">
-              Network In · Out: {formatBytes(stats.netOut)}
-            </div>
-          </div>
-        </div>
+        <StatStrip
+          minWidth="240px"
+          items={[
+            { label: "CPU", value: `${stats.cpu}%`, meter: stats.cpu },
+            {
+              label: "Memory",
+              value: `${stats.memoryPercent}%`,
+              detail: `${formatBytes(stats.memory)} of ${formatBytes(stats.memoryLimit)}`,
+              meter: stats.memoryPercent,
+            },
+            {
+              label: "Network received",
+              value: formatBytes(stats.netIn),
+              detail: `${formatBytes(stats.netOut)} sent`,
+            },
+          ]}
+        />
       )}
 
-      {/* Tabs */}
-      <div className="card">
-        <div className="detail-tabs">
-          {tabs.map((tab) => (
-            <button
-              key={tab.key}
-              className={`detail-tab ${activeTab === tab.key ? "active" : ""}`}
-              onClick={() => setActiveTab(tab.key)}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-        <div className="detail-content">
+      <Panel flush>
+        <Tabs
+          label="Container details"
+          tabs={tabs}
+          active={activeTab}
+          onChange={setActiveTab}
+        >
           {activeTab === "overview" && (
-            <div className="detail-grid">
-              <span className="detail-key">Container ID</span>
-              <span
-                className="detail-value"
-                style={{ fontFamily: "monospace", fontSize: 12 }}
-              >
-                {container.Id}
-              </span>
-
-              <span className="detail-key">Image</span>
-              <span className="detail-value">{config.Image}</span>
-
-              <span className="detail-key">Image ID</span>
-              <span
-                className="detail-value"
-                style={{ fontFamily: "monospace", fontSize: 12 }}
-              >
-                {container.Image}
-              </span>
-
-              <span className="detail-key">Command</span>
-              <span
-                className="detail-value"
-                style={{ fontFamily: "monospace" }}
-              >
-                {config.Cmd?.join(" ") || config.Entrypoint?.join(" ") || "—"}
-              </span>
-
-              <span className="detail-key">Entrypoint</span>
-              <span
-                className="detail-value"
-                style={{ fontFamily: "monospace" }}
-              >
-                {config.Entrypoint?.join(" ") || "—"}
-              </span>
-
-              <span className="detail-key">Working Dir</span>
-              <span className="detail-value">{config.WorkingDir || "/"}</span>
-
-              <span className="detail-key">Created</span>
-              <span className="detail-value">
-                {new Date(container.Created).toLocaleString()}
-              </span>
-
-              <span className="detail-key">Started</span>
-              <span className="detail-value">
-                {container.State?.StartedAt
-                  ? new Date(container.State.StartedAt).toLocaleString()
-                  : "—"}
-              </span>
-
-              {!isRunning && (
-                <>
-                  <span className="detail-key">Finished</span>
-                  <span className="detail-value">
-                    {container.State?.FinishedAt
-                      ? new Date(container.State.FinishedAt).toLocaleString()
-                      : "—"}
-                  </span>
-                  <span className="detail-key">Exit Code</span>
-                  <span className="detail-value">
-                    {container.State?.ExitCode}
-                  </span>
-                </>
-              )}
-
-              <span className="detail-key">Restart Policy</span>
-              <span className="detail-value">
-                {hostConfig.RestartPolicy?.Name || "no"}
-                {hostConfig.RestartPolicy?.MaximumRetryCount
-                  ? ` (max: ${hostConfig.RestartPolicy.MaximumRetryCount})`
-                  : ""}
-              </span>
-
-              <span className="detail-key">Network Mode</span>
-              <span className="detail-value">{hostConfig.NetworkMode}</span>
-
-              <span className="detail-key">Ports</span>
-              <span className="detail-value">
-                {ports.length > 0
-                  ? ports.map((p, i) => <div key={i}>{p}</div>)
-                  : "—"}
-              </span>
-
-              <span className="detail-key">Labels</span>
-              <span
-                className="detail-value"
-                style={{ fontSize: 12, fontFamily: "monospace" }}
-              >
-                {config.Labels && Object.keys(config.Labels).length > 0
-                  ? Object.entries(config.Labels)
-                      .slice(0, 10)
-                      .map(([k, v], i) => (
-                        <div key={i} style={{ marginBottom: 2 }}>
-                          <span className="text-muted">{k}:</span> {v}
-                        </div>
-                      ))
-                  : "—"}
-                {config.Labels && Object.keys(config.Labels).length > 10 && (
-                  <div className="text-muted">
-                    ... and {Object.keys(config.Labels).length - 10} more
-                  </div>
-                )}
-              </span>
+            <div className="panel__body">
+              <DetailList
+                items={[
+                  ["Container ID", container.Id, { mono: true }],
+                  ["Image", config.Image],
+                  ["Image ID", container.Image, { mono: true }],
+                  [
+                    "Command",
+                    config.Cmd?.join(" ") ||
+                      config.Entrypoint?.join(" ") ||
+                      "—",
+                    { mono: true },
+                  ],
+                  [
+                    "Entrypoint",
+                    config.Entrypoint?.join(" ") || "—",
+                    { mono: true },
+                  ],
+                  [
+                    "Working directory",
+                    config.WorkingDir || "/",
+                    { mono: true },
+                  ],
+                  ["Created", formatDate(container.Created)],
+                  ["Started", formatDate(container.State?.StartedAt)],
+                  !isRunning && [
+                    "Finished",
+                    formatDate(container.State?.FinishedAt),
+                  ],
+                  !isRunning && ["Exit code", container.State?.ExitCode],
+                  [
+                    "Restart policy",
+                    `${restartPolicy?.Name || "no"}${
+                      restartPolicy?.MaximumRetryCount
+                        ? ` (max: ${restartPolicy.MaximumRetryCount})`
+                        : ""
+                    }`,
+                  ],
+                  ["Network mode", hostConfig.NetworkMode],
+                  [
+                    "Ports",
+                    ports.length > 0
+                      ? ports.map((p, i) => <div key={i}>{p}</div>)
+                      : "—",
+                    { mono: true },
+                  ],
+                  [
+                    "Labels",
+                    labels.length > 0 ? (
+                      <>
+                        {labels.slice(0, 10).map(([k, v]) => (
+                          <div key={k}>
+                            <span className="muted">{k}:</span> {v}
+                          </div>
+                        ))}
+                        {labels.length > 10 && (
+                          <div className="muted">
+                            and {labels.length - 10} more
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      "—"
+                    ),
+                    { mono: true },
+                  ],
+                ]}
+              />
             </div>
           )}
 
           {activeTab === "logs" && (
-            <LogViewer containerId={id} containerName={name} />
-          )}
-
-          {activeTab === "env" && (
-            <div>
-              {config.Env && config.Env.length > 0 ? (
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>Variable</th>
-                      <th>Value</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {config.Env.map((env, i) => {
-                      const eqIdx = env.indexOf("=");
-                      const key = eqIdx >= 0 ? env.substring(0, eqIdx) : env;
-                      const val = eqIdx >= 0 ? env.substring(eqIdx + 1) : "";
-                      return (
-                        <tr key={i}>
-                          <td
-                            style={{
-                              fontFamily: "monospace",
-                              fontWeight: 600,
-                              fontSize: 12,
-                            }}
-                          >
-                            {key}
-                          </td>
-                          <td
-                            style={{
-                              fontFamily: "monospace",
-                              fontSize: 12,
-                              wordBreak: "break-all",
-                            }}
-                          >
-                            {val}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              ) : (
-                <div className="empty-state">
-                  <p className="text-muted">No environment variables set</p>
-                </div>
-              )}
+            <div className="panel__body">
+              <LogViewer containerId={id} />
             </div>
           )}
 
-          {activeTab === "mounts" && (
-            <div>
-              {mounts.length > 0 ? (
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>Type</th>
-                      <th>Source</th>
-                      <th>Destination</th>
-                      <th>Mode</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {mounts.map((m, i) => (
-                      <tr key={i}>
-                        <td>
-                          <span
-                            className={`status-badge ${m.Type === "bind" ? "created" : "running"}`}
-                          >
-                            {m.Type}
-                          </span>
-                        </td>
-                        <td
-                          style={{
-                            fontFamily: "monospace",
-                            fontSize: 12,
-                            wordBreak: "break-all",
-                          }}
-                        >
-                          {m.Source || m.Name || "—"}
-                        </td>
-                        <td
-                          style={{
-                            fontFamily: "monospace",
-                            fontSize: 12,
-                            wordBreak: "break-all",
-                          }}
-                        >
-                          {m.Destination}
-                        </td>
-                        <td className="text-sm text-muted">
-                          {m.RW ? "read-write" : "read-only"}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              ) : (
-                <div className="empty-state">
-                  <p className="text-muted">No volumes or bind mounts</p>
-                </div>
-              )}
-            </div>
-          )}
+          {activeTab === "env" &&
+            (env.length > 0 ? (
+              <DataTable
+                caption="Environment variables"
+                rows={env}
+                columns={[
+                  {
+                    key: "key",
+                    header: "Variable",
+                    kind: "primary",
+                    mono: true,
+                    render: (e) => e.key,
+                  },
+                  {
+                    key: "value",
+                    header: "Value",
+                    mono: true,
+                    render: (e) => e.value,
+                  },
+                ]}
+              />
+            ) : (
+              <EmptyState title="No environment variables" />
+            ))}
 
-          {activeTab === "network" && (
-            <div>
-              {networks.length > 0 ? (
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>Network</th>
-                      <th>IP Address</th>
-                      <th>Gateway</th>
-                      <th>MAC Address</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {networks.map((n, i) => (
-                      <tr key={i}>
-                        <td className="container-name">{n.name}</td>
-                        <td style={{ fontFamily: "monospace", fontSize: 12 }}>
-                          {n.ip || "—"}
-                        </td>
-                        <td style={{ fontFamily: "monospace", fontSize: 12 }}>
-                          {n.gateway || "—"}
-                        </td>
-                        <td style={{ fontFamily: "monospace", fontSize: 12 }}>
-                          {n.mac || "—"}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              ) : (
-                <div className="empty-state">
-                  <p className="text-muted">No network connections</p>
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      </div>
+          {activeTab === "mounts" &&
+            (mounts.length > 0 ? (
+              <DataTable
+                caption="Mounts"
+                rows={mounts}
+                columns={[
+                  {
+                    key: "destination",
+                    header: "Mounted at",
+                    kind: "primary",
+                    mono: true,
+                    render: (m) => m.Destination,
+                  },
+                  {
+                    key: "source",
+                    header: "Source",
+                    mono: true,
+                    render: (m) => m.Source || m.Name || "—",
+                  },
+                  {
+                    key: "type",
+                    header: "Type",
+                    render: (m) => <Tag>{m.Type}</Tag>,
+                  },
+                  {
+                    key: "mode",
+                    header: "Access",
+                    kind: "nowrap",
+                    render: (m) => (m.RW ? "Read and write" : "Read only"),
+                  },
+                ]}
+              />
+            ) : (
+              <EmptyState title="No volumes or bind mounts" />
+            ))}
 
-      {/* Remove Confirmation */}
+          {activeTab === "network" &&
+            (networks.length > 0 ? (
+              <DataTable
+                caption="Networks"
+                rows={networks}
+                rowKey={(n) => n.name}
+                columns={[
+                  {
+                    key: "name",
+                    header: "Network",
+                    kind: "primary",
+                    render: (n) => n.name,
+                  },
+                  {
+                    key: "ip",
+                    header: "IP address",
+                    mono: true,
+                    render: (n) => n.ip || "—",
+                  },
+                  {
+                    key: "gateway",
+                    header: "Gateway",
+                    mono: true,
+                    render: (n) => n.gateway || "—",
+                  },
+                  {
+                    key: "mac",
+                    header: "MAC address",
+                    mono: true,
+                    render: (n) => n.mac || "—",
+                  },
+                ]}
+              />
+            ) : (
+              <EmptyState title="Not connected to a network" />
+            ))}
+        </Tabs>
+      </Panel>
+
       {confirmRemove && (
-        <Modal
-          title="Remove Container"
+        <ConfirmDialog
+          title="Remove container?"
+          confirmLabel="Remove container"
+          loading={actionLoading === "remove"}
+          onConfirm={removeContainer}
           onClose={() => setConfirmRemove(false)}
-          footer={
-            <>
-              <button
-                className="btn btn-ghost"
-                onClick={() => setConfirmRemove(false)}
-              >
-                Cancel
-              </button>
-              <button
-                className="btn btn-danger"
-                onClick={removeContainer}
-                disabled={actionLoading === "remove"}
-              >
-                {actionLoading === "remove" ? "Removing..." : "Remove"}
-              </button>
-            </>
-          }
         >
           <p>
-            Are you sure you want to remove <strong>{name}</strong>?
+            <strong>{name}</strong> will be force-removed, even if it is
+            running.
           </p>
-          <p className="text-sm text-muted mt-4">
-            This action cannot be undone.
-          </p>
-        </Modal>
+          <p className="muted">This can't be undone.</p>
+        </ConfirmDialog>
       )}
-    </div>
+    </>
   );
-}
-
-function formatBytes(bytes) {
-  if (!bytes) return "0 B";
-  const n = Number(bytes);
-  if (isNaN(n)) return "0 B";
-  const sizes = ["B", "KB", "MB", "GB", "TB"];
-  const i = Math.floor(Math.log(n) / Math.log(1024));
-  return (n / Math.pow(1024, i)).toFixed(1) + " " + sizes[i];
 }

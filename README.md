@@ -12,7 +12,7 @@ A self-hosted Docker management dashboard for your VPS. Monitor and control cont
 - **Volumes** — Create, list, delete
 - **Networks** — Create, list, delete (protects default networks)
 - **Auth** — Password-based login with JWT session tokens
-- **Dark UI** — Glassmorphic dark theme with smooth animations
+- **Light and dark themes** — Follows your system, with a switch in the sidebar
 
 ## Quick Start
 
@@ -56,7 +56,7 @@ npm run dev        # Runs Vite (frontend) + Express (backend) concurrently
 | Layer    | Technology                              |
 | -------- | --------------------------------------- |
 | Frontend | React + Vite                            |
-| Styling  | Vanilla CSS (dark theme, glassmorphism) |
+| Styling  | Vanilla CSS ([design system](DESIGN.md))  |
 | Backend  | Express.js + Dockerode                  |
 | Auth     | JWT (jsonwebtoken)                      |
 | Deploy   | Docker + Docker Compose                 |
@@ -78,9 +78,10 @@ docsee/
 ├── src/
 │   ├── App.jsx                 # Router + auth state
 │   ├── api.js                  # API client
-│   ├── index.css               # Design system
+│   ├── styles/                 # Design tokens and component styles
+│   ├── lib/                    # Formatting, status and theme helpers
 │   ├── pages/                  # Dashboard, Containers, Images, etc.
-│   └── components/             # Sidebar, StatCard, Modal, LogViewer
+│   └── components/             # Sidebar, LogViewer, Yard + shared ui/
 ├── Dockerfile                  # Multi-stage production build
 ├── docker-compose.yml
 └── .env.example

@@ -1,22 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../api";
+import { errorText } from "../lib/errors";
+import { Button, Notice, StatusBadge } from "./ui";
 
-export default function LogViewer({
-  containerId,
-  containerName,
-  streamUrl,
-  title,
-  onFlush,
-}) {
+export default function LogViewer({ containerId, streamUrl, onFlush }) {
   const [logs, setLogs] = useState([]);
   const [isStreaming, setIsStreaming] = useState(false);
   const [error, setError] = useState(null);
+  const [flushError, setFlushError] = useState(null);
   const logsEndRef = useRef(null);
   const abortControllerRef = useRef(null);
 
   const endpoint =
     streamUrl || (containerId ? `/api/containers/${containerId}/logs` : null);
-  const heading = title || `Logs — ${containerName}`;
 
   const stopStreaming = useCallback(() => {
     if (abortControllerRef.current) {
@@ -119,11 +115,12 @@ export default function LogViewer({
 
   async function handleFlush() {
     if (!onFlush) return;
+    setFlushError(null);
     try {
       await onFlush();
       setLogs([]);
     } catch (err) {
-      console.error("Failed to flush logs:", err);
+      setFlushError(errorText(err));
     }
   }
 
@@ -138,44 +135,48 @@ export default function LogViewer({
 
   return (
     <div>
-      <div className="flex items-center justify-between mb-4">
-        <div className="flex items-center gap-3">
-          <h4 style={{ fontSize: "14px", fontWeight: 600 }}>📋 {heading}</h4>
-          <span
-            className={`status-badge ${isStreaming ? "running" : "paused"}`}
-            style={{ fontSize: "11px", padding: "2px 8px" }}
-          >
-            <span className="status-dot" />
-            {isStreaming ? "Live" : "Paused"}
-          </span>
-        </div>
-        <div className="flex gap-2">
+      <div className="console-bar">
+        <StatusBadge status={isStreaming ? "running" : "paused"}>
+          {isStreaming ? "Live" : "Paused"}
+        </StatusBadge>
+        <div className="btn-row">
           {onFlush && (
-            <button className="btn btn-ghost btn-sm" onClick={handleFlush}>
-              🗑 Flush
-            </button>
+            <Button
+              variant="danger-quiet"
+              size="sm"
+              icon="trash"
+              onClick={handleFlush}
+            >
+              Flush log files
+            </Button>
           )}
-          <button className="btn btn-ghost btn-sm" onClick={() => setLogs([])}>
-            Clear
-          </button>
-          <button
-            className="btn btn-ghost btn-sm"
+          <Button variant="quiet" size="sm" onClick={() => setLogs([])}>
+            Clear view
+          </Button>
+          <Button
+            size="sm"
+            icon={isStreaming ? "pause" : "play"}
             onClick={handleToggleStream}
           >
-            {isStreaming ? "⏸ Pause" : "▶ Resume"}
-          </button>
+            {isStreaming ? "Pause" : "Resume"}
+          </Button>
         </div>
       </div>
-      <div className="log-viewer">
+      {flushError !== null && (
+        <Notice title="Couldn't flush the log files">{flushError}</Notice>
+      )}
+      <div className="console" tabIndex={0} role="log" aria-label="Log output">
         {error ? (
-          <div className="log-line stderr">{error}</div>
+          <div className="console__line--stderr">{error}</div>
         ) : logs.length === 0 ? (
-          <div className="text-muted">Waiting for logs...</div>
+          <div className="console__hint">Waiting for logs</div>
         ) : (
           logs.map((entry, i) => (
             <div
               key={i}
-              className={`log-line${entry.stream === "stderr" ? " stderr" : ""}`}
+              className={
+                entry.stream === "stderr" ? "console__line--stderr" : undefined
+              }
             >
               {entry.text}
             </div>

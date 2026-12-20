@@ -1,14 +1,30 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import Modal from "../components/Modal";
+import {
+  Button,
+  ConfirmDialog,
+  DataTable,
+  EmptyState,
+  Field,
+  IconButton,
+  Modal,
+  Notice,
+  PageHeader,
+  Panel,
+  Spinner,
+} from "../components/ui";
+import { errorText } from "../lib/errors";
+import { useToast } from "../lib/toast";
 
 export default function Volumes() {
+  const { showError } = useToast();
   const [volumes, setVolumes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showCreate, setShowCreate] = useState(false);
   const [newName, setNewName] = useState("");
   const [newDriver, setNewDriver] = useState("local");
   const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState(null);
   const [confirmRemove, setConfirmRemove] = useState(null);
   const [removing, setRemoving] = useState({});
 
@@ -30,196 +46,151 @@ export default function Volumes() {
     e.preventDefault();
     if (!newName.trim()) return;
     setCreating(true);
+    setCreateError(null);
     try {
       await api.createVolume(newName, newDriver);
       setShowCreate(false);
       setNewName("");
       await loadVolumes();
     } catch (err) {
-      console.error("Failed to create volume:", err);
+      setCreateError(errorText(err));
     }
     setCreating(false);
   }
 
-  async function removeVolume(name) {
+  function closeCreate() {
+    setShowCreate(false);
+    setCreateError(null);
+  }
+
+  async function removeVolume(volume) {
+    const name = volume.Name;
     setRemoving((prev) => ({ ...prev, [name]: true }));
     try {
       await api.removeVolume(name, true);
-      setConfirmRemove(null);
       await loadVolumes();
     } catch (err) {
-      console.error("Failed to remove volume:", err);
+      showError(`Couldn't remove ${volume.Name}`, err);
     }
+    setConfirmRemove(null);
     setRemoving((prev) => ({ ...prev, [name]: false }));
   }
 
-  if (loading) {
-    return (
-      <div className="loading-spinner">
-        <div className="spinner" />
-      </div>
-    );
-  }
+  if (loading) return <Spinner />;
+
+  const columns = [
+    { key: "name", header: "Name", kind: "primary", render: (v) => v.Name },
+    { key: "driver", header: "Driver", render: (v) => v.Driver },
+    {
+      key: "mountpoint",
+      header: "Mount point",
+      mono: true,
+      render: (v) => v.Mountpoint,
+    },
+    {
+      key: "created",
+      header: "Created",
+      kind: "nowrap",
+      render: (v) =>
+        v.CreatedAt ? new Date(v.CreatedAt).toLocaleDateString() : "—",
+    },
+    {
+      key: "actions",
+      header: "Actions",
+      kind: "actions",
+      render: (v) => (
+        <div className="btn-row">
+          <IconButton
+            icon="trash"
+            label="Remove"
+            variant="danger-quiet"
+            disabled={removing[v.Name]}
+            onClick={() => setConfirmRemove(v)}
+          />
+        </div>
+      ),
+    },
+  ];
 
   return (
-    <div>
-      <div className="page-header">
-        <div className="flex items-center justify-between">
-          <div>
-            <h2>Volumes</h2>
-            <p>Manage Docker volumes</p>
-          </div>
-          <button
-            className="btn btn-primary"
-            onClick={() => setShowCreate(true)}
-          >
-            ➕ Create Volume
-          </button>
-        </div>
-      </div>
+    <>
+      <PageHeader
+        title="Volumes"
+        description="Data that outlives your containers"
+      >
+        <Button
+          variant="primary"
+          icon="plus"
+          onClick={() => setShowCreate(true)}
+        >
+          Create volume
+        </Button>
+      </PageHeader>
 
-      {volumes.length === 0 ? (
-        <div className="card">
-          <div className="empty-state">
-            <div className="empty-state-icon">💾</div>
-            <h3>No volumes found</h3>
-            <p>Create a volume to persist data</p>
-          </div>
-        </div>
-      ) : (
-        <div className="card">
-          <div className="card-body">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th>Driver</th>
-                  <th>Mount Point</th>
-                  <th>Created</th>
-                  <th style={{ textAlign: "right" }}>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {volumes.map((v) => (
-                  <tr key={v.Name}>
-                    <td>
-                      <span className="container-name">{v.Name}</span>
-                    </td>
-                    <td className="text-sm text-muted">{v.Driver}</td>
-                    <td>
-                      <span
-                        className="text-xs text-muted truncate"
-                        title={v.Mountpoint}
-                      >
-                        {v.Mountpoint}
-                      </span>
-                    </td>
-                    <td className="text-xs text-muted">
-                      {v.CreatedAt
-                        ? new Date(v.CreatedAt).toLocaleDateString()
-                        : "—"}
-                    </td>
-                    <td>
-                      <div
-                        className="action-btns"
-                        style={{ justifyContent: "flex-end" }}
-                      >
-                        <button
-                          className="btn btn-danger btn-icon btn-sm"
-                          title="Remove"
-                          onClick={() => setConfirmRemove(v)}
-                          disabled={removing[v.Name]}
-                        >
-                          🗑
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
+      <Panel flush>
+        {volumes.length === 0 ? (
+          <EmptyState icon="volume" title="No volumes yet">
+            Create a volume to keep data between container rebuilds.
+          </EmptyState>
+        ) : (
+          <DataTable
+            caption="Volumes"
+            columns={columns}
+            rows={volumes}
+            rowKey={(v) => v.Name}
+          />
+        )}
+      </Panel>
 
       {showCreate && (
         <Modal
-          title="Create Volume"
-          onClose={() => setShowCreate(false)}
+          title="Create volume"
+          onClose={closeCreate}
           footer={
             <>
-              <button
-                className="btn btn-ghost"
-                onClick={() => setShowCreate(false)}
+              <Button onClick={closeCreate}>Cancel</Button>
+              <Button
+                variant="primary"
+                type="submit"
+                form="create-volume"
+                loading={creating}
+                disabled={!newName.trim()}
               >
-                Cancel
-              </button>
-              <button
-                className="btn btn-primary"
-                onClick={createVolume}
-                disabled={creating || !newName.trim()}
-              >
-                {creating ? "Creating..." : "Create"}
-              </button>
+                Create volume
+              </Button>
             </>
           }
         >
-          <form onSubmit={createVolume}>
-            <div className="form-group">
-              <label className="form-label">Volume Name</label>
-              <input
-                type="text"
-                className="form-input"
-                placeholder="my-volume"
-                value={newName}
-                onChange={(e) => setNewName(e.target.value)}
-                autoFocus
-              />
-            </div>
-            <div className="form-group">
-              <label className="form-label">Driver</label>
-              <input
-                type="text"
-                className="form-input"
-                value={newDriver}
-                onChange={(e) => setNewDriver(e.target.value)}
-              />
-            </div>
+          {createError !== null && (
+            <Notice title="Couldn't create the volume">{createError}</Notice>
+          )}
+          <form id="create-volume" onSubmit={createVolume}>
+            <Field
+              label="Volume name"
+              placeholder="my-volume"
+              value={newName}
+              onChange={setNewName}
+              data-autofocus
+            />
+            <Field label="Driver" value={newDriver} onChange={setNewDriver} />
           </form>
         </Modal>
       )}
 
       {confirmRemove && (
-        <Modal
-          title="Remove Volume"
+        <ConfirmDialog
+          title="Remove volume?"
+          confirmLabel="Remove volume"
+          loading={removing[confirmRemove.Name]}
+          onConfirm={() => removeVolume(confirmRemove)}
           onClose={() => setConfirmRemove(null)}
-          footer={
-            <>
-              <button
-                className="btn btn-ghost"
-                onClick={() => setConfirmRemove(null)}
-              >
-                Cancel
-              </button>
-              <button
-                className="btn btn-danger"
-                onClick={() => removeVolume(confirmRemove.Name)}
-                disabled={removing[confirmRemove.Name]}
-              >
-                {removing[confirmRemove.Name] ? "Removing..." : "Remove"}
-              </button>
-            </>
-          }
         >
           <p>
-            Are you sure you want to remove volume{" "}
-            <strong>{confirmRemove.Name}</strong>?
+            All data in <strong>{confirmRemove.Name}</strong> will be lost.
           </p>
-          <p className="text-sm text-muted mt-4">
-            Any data stored in this volume will be lost.
-          </p>
-        </Modal>
+          <p className="muted">This can't be undone.</p>
+        </ConfirmDialog>
       )}
-    </div>
+    </>
   );
 }

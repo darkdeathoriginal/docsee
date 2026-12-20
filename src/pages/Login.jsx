@@ -1,5 +1,8 @@
 import { useState } from "react";
 import { api } from "../api";
+import Brand from "../components/Brand";
+import { Button, Field, Notice } from "../components/ui";
+import YardArt from "../components/YardArt";
 
 export default function Login({ onLogin }) {
   const [password, setPassword] = useState("");
@@ -22,37 +25,38 @@ export default function Login({ onLogin }) {
   }
 
   return (
-    <div className="login-page">
-      <div className="login-card">
-        <div className="login-logo">🐳</div>
-        <h1>DocSee</h1>
-        <p className="login-subtitle">
-          Sign in to manage your Docker containers
-        </p>
+    <div className="login">
+      <div className="login__art">
+        <YardArt />
+      </div>
+      <main className="login__panel">
+        <div className="login__form">
+          <Brand />
+          <h1>Sign in</h1>
+          <p>Manage the containers on this host.</p>
 
-        {error && <div className="login-error">{error}</div>}
+          {error && <Notice title={error} />}
 
-        <form onSubmit={handleSubmit}>
-          <div className="form-group">
-            <label className="form-label">Password</label>
-            <input
+          <form onSubmit={handleSubmit}>
+            <Field
+              label="Password"
               type="password"
-              className="form-input"
-              placeholder="Enter your password"
+              autoComplete="current-password"
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={setPassword}
               autoFocus
             />
-          </div>
-          <button
-            type="submit"
-            className="btn btn-primary login-btn"
-            disabled={loading || !password}
-          >
-            {loading ? "Signing in..." : "Sign In"}
-          </button>
-        </form>
-      </div>
+            <Button
+              type="submit"
+              variant="primary"
+              loading={loading}
+              disabled={!password}
+            >
+              Sign in
+            </Button>
+          </form>
+        </div>
+      </main>
     </div>
   );
 }

@@ -1,8 +1,23 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
-import Modal from "../components/Modal";
+import {
+  Button,
+  ConfirmDialog,
+  DataTable,
+  EmptyState,
+  Field,
+  IconButton,
+  Modal,
+  PageHeader,
+  Panel,
+  Spinner,
+} from "../components/ui";
+import { errorText } from "../lib/errors";
+import { formatBytes } from "../lib/format";
+import { useToast } from "../lib/toast";
 
 export default function Images() {
+  const { showError } = useToast();
   const [images, setImages] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showPull, setShowPull] = useState(false);
@@ -34,6 +49,10 @@ export default function Images() {
 
     try {
       const res = await api.pullImage(pullImage);
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || `Request failed: ${res.status}`);
+      }
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
@@ -51,10 +70,13 @@ export default function Images() {
             try {
               const data = JSON.parse(line.slice(6));
               if (data.complete) {
-                setPullProgress((prev) => [...prev, "✅ Pull complete!"]);
+                setPullProgress((prev) => [...prev, "Pull complete"]);
                 await loadImages();
               } else if (data.error) {
-                setPullProgress((prev) => [...prev, `❌ Error: ${data.error}`]);
+                setPullProgress((prev) => [
+                  ...prev,
+                  `Error: ${errorText({ message: data.error })}`,
+                ]);
               } else if (data.status) {
                 const msg = data.id
                   ? `${data.id}: ${data.status} ${data.progress || ""}`
@@ -79,206 +101,166 @@ export default function Images() {
         }
       }
     } catch (err) {
-      setPullProgress((prev) => [...prev, `❌ Error: ${err.message}`]);
+      setPullProgress((prev) => [...prev, `Error: ${errorText(err)}`]);
     }
     setPulling(false);
   }
 
-  async function removeImage(id) {
+  async function removeImage(image) {
+    const id = image.Id;
     setRemoving((prev) => ({ ...prev, [id]: true }));
     try {
       await api.removeImage(id, true);
-      setConfirmRemove(null);
       await loadImages();
     } catch (err) {
-      console.error("Failed to remove image:", err);
+      showError(`Couldn't remove ${image.RepoTags?.[0] || "the image"}`, err);
     }
+    setConfirmRemove(null);
     setRemoving((prev) => ({ ...prev, [id]: false }));
   }
 
-  if (loading) {
-    return (
-      <div className="loading-spinner">
-        <div className="spinner" />
-      </div>
-    );
+  function closePull() {
+    setShowPull(false);
+    setPullProgress([]);
   }
 
+  if (loading) return <Spinner />;
+
+  const columns = [
+    {
+      key: "tag",
+      header: "Repository and tag",
+      kind: "primary",
+      render: (img) => img.RepoTags?.[0] || "<none>:<none>",
+    },
+    {
+      key: "id",
+      header: "ID",
+      mono: true,
+      render: (img) => (img.Id || "").replace("sha256:", "").substring(0, 12),
+    },
+    {
+      key: "size",
+      header: "Size",
+      kind: "nowrap",
+      render: (img) => formatBytes(img.Size),
+    },
+    {
+      key: "created",
+      header: "Created",
+      kind: "nowrap",
+      render: (img) => new Date(img.Created * 1000).toLocaleDateString(),
+    },
+    {
+      key: "actions",
+      header: "Actions",
+      kind: "actions",
+      render: (img) => (
+        <div className="btn-row">
+          <IconButton
+            icon="trash"
+            label="Remove"
+            variant="danger-quiet"
+            disabled={removing[img.Id]}
+            onClick={() => setConfirmRemove(img)}
+          />
+        </div>
+      ),
+    },
+  ];
+
   return (
-    <div>
-      <div className="page-header">
-        <div className="flex items-center justify-between">
-          <div>
-            <h2>Images</h2>
-            <p>Manage your Docker images</p>
-          </div>
-          <button className="btn btn-primary" onClick={() => setShowPull(true)}>
-            ⬇️ Pull Image
-          </button>
-        </div>
-      </div>
+    <>
+      <PageHeader title="Images" description="Images stored on this host">
+        <Button
+          variant="primary"
+          icon="download"
+          onClick={() => setShowPull(true)}
+        >
+          Pull image
+        </Button>
+      </PageHeader>
 
-      {images.length === 0 ? (
-        <div className="card">
-          <div className="empty-state">
-            <div className="empty-state-icon">💿</div>
-            <h3>No images found</h3>
-            <p>Pull an image to get started</p>
-          </div>
-        </div>
-      ) : (
-        <div className="card">
-          <div className="card-body">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Repository / Tag</th>
-                  <th>ID</th>
-                  <th>Size</th>
-                  <th>Created</th>
-                  <th style={{ textAlign: "right" }}>Actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {images.map((img) => {
-                  const tag = img.RepoTags?.[0] || "<none>:<none>";
-                  const shortId = (img.Id || "")
-                    .replace("sha256:", "")
-                    .substring(0, 12);
-
-                  return (
-                    <tr key={img.Id}>
-                      <td>
-                        <span className="container-name">{tag}</span>
-                      </td>
-                      <td>
-                        <span className="container-id">{shortId}</span>
-                      </td>
-                      <td className="text-sm text-muted">
-                        {formatBytes(img.Size)}
-                      </td>
-                      <td className="text-xs text-muted">
-                        {new Date(img.Created * 1000).toLocaleDateString()}
-                      </td>
-                      <td>
-                        <div
-                          className="action-btns"
-                          style={{ justifyContent: "flex-end" }}
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <button
-                            className="btn btn-danger btn-icon btn-sm"
-                            title="Remove"
-                            disabled={removing[img.Id]}
-                            onClick={() => setConfirmRemove(img)}
-                          >
-                            🗑
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
+      <Panel flush>
+        {images.length === 0 ? (
+          <EmptyState icon="image" title="No images yet">
+            Pull an image to get started.
+          </EmptyState>
+        ) : (
+          <DataTable
+            caption="Images"
+            columns={columns}
+            rows={images}
+            rowKey={(img) => img.Id}
+          />
+        )}
+      </Panel>
 
       {showPull && (
         <Modal
-          title="Pull Image"
-          onClose={() => {
-            setShowPull(false);
-            setPullProgress([]);
-          }}
+          title="Pull image"
+          onClose={closePull}
           footer={
-            !pulling && (
-              <>
-                <button
-                  className="btn btn-ghost"
-                  onClick={() => {
-                    setShowPull(false);
-                    setPullProgress([]);
-                  }}
-                >
-                  Close
-                </button>
-                <button
-                  className="btn btn-primary"
-                  onClick={handlePull}
-                  disabled={!pullImage.trim()}
-                >
-                  Pull
-                </button>
-              </>
-            )
+            <>
+              {!pulling && <Button onClick={closePull}>Close</Button>}
+              <Button
+                variant="primary"
+                onClick={handlePull}
+                loading={pulling}
+                disabled={!pullImage.trim()}
+              >
+                {pulling ? "Pulling" : "Pull image"}
+              </Button>
+            </>
           }
         >
-          <form onSubmit={handlePull}>
-            <div className="form-group">
-              <label className="form-label">Image Name</label>
-              <input
-                type="text"
-                className="form-input"
-                placeholder="e.g. nginx:latest, ubuntu:22.04"
+          <div className="stack">
+            <form onSubmit={handlePull}>
+              <Field
+                label="Image name"
+                placeholder="nginx:latest"
                 value={pullImage}
-                onChange={(e) => setPullImage(e.target.value)}
+                onChange={setPullImage}
                 disabled={pulling}
-                autoFocus
+                data-autofocus
               />
-            </div>
-          </form>
-          {pullProgress.length > 0 && (
-            <div className="pull-progress">
-              {pullProgress.map((line, i) => (
-                <div key={i} className="pull-progress-line">
-                  {line}
-                </div>
-              ))}
-            </div>
-          )}
+            </form>
+            {pullProgress.length > 0 && (
+              <div className="console" role="log">
+                {pullProgress.map((line, i) => (
+                  <div
+                    key={i}
+                    className={
+                      line.startsWith("Error: ")
+                        ? "console__line--stderr"
+                        : undefined
+                    }
+                  >
+                    {line}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </Modal>
       )}
 
       {confirmRemove && (
-        <Modal
-          title="Remove Image"
+        <ConfirmDialog
+          title="Remove image?"
+          confirmLabel="Remove image"
+          loading={removing[confirmRemove.Id]}
+          onConfirm={() => removeImage(confirmRemove)}
           onClose={() => setConfirmRemove(null)}
-          footer={
-            <>
-              <button
-                className="btn btn-ghost"
-                onClick={() => setConfirmRemove(null)}
-              >
-                Cancel
-              </button>
-              <button
-                className="btn btn-danger"
-                onClick={() => removeImage(confirmRemove.Id)}
-                disabled={removing[confirmRemove.Id]}
-              >
-                {removing[confirmRemove.Id] ? "Removing..." : "Remove"}
-              </button>
-            </>
-          }
         >
           <p>
-            Are you sure you want to remove image{" "}
-            <strong>{confirmRemove.RepoTags?.[0] || "unknown"}</strong>?
+            <strong>
+              {confirmRemove.RepoTags?.[0] || "This untagged image"}
+            </strong>{" "}
+            will be force-removed from this host.
           </p>
-          <p className="text-sm text-muted mt-4">
-            This will force-remove the image.
-          </p>
-        </Modal>
+        </ConfirmDialog>
       )}
-    </div>
+    </>
   );
-}
-
-function formatBytes(bytes) {
-  if (!bytes) return "0 B";
-  const sizes = ["B", "KB", "MB", "GB", "TB"];
-  const i = Math.floor(Math.log(bytes) / Math.log(1024));
-  return (bytes / Math.pow(1024, i)).toFixed(1) + " " + sizes[i];
 }
